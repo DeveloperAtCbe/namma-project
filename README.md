@@ -34,36 +34,71 @@ Real-time bidirectional communication system enabling voice-based and sign-based
 
 ### Prerequisites
 - Python 3.8+
+- Node.js 16+ and npm
 - Modern web browser (Chrome, Edge, Firefox)
 
-### Installation
+### Initial Setup (First Time Only)
 
-1. **Clone or navigate to project directory**
-```bash
-cd d:/VoxaSign
+1. **Navigate to project directory**
+```powershell
+cd D:\VoxaSign
 ```
 
-2. **Set up Python virtual environment**
-```bash
+2. **Create and activate Python virtual environment**
+```powershell
 python -m venv venv
-venv\Scripts\activate  # Windows
+.\venv\Scripts\activate
 ```
 
-3. **Install dependencies**
-```bash
-pip install flask flask-socketio flask-cors python-socketio
+3. **Install Python dependencies**
+```powershell
+pip install -r requirements.txt
 ```
 
-4. **Run the application**
-```bash
+4. **Install frontend dependencies**
+```powershell
+cd voxa-connect
+npm install
+```
+
+5. **Build the frontend**
+```powershell
+npm run build
+```
+
+6. **Return to project root**
+```powershell
+cd ..
+```
+
+### Running the Application
+
+**Option 1: Using the batch script (Recommended)**
+```powershell
+.\start_server.bat
+```
+
+**Option 2: Manual start**
+```powershell
+.\venv\Scripts\activate
 cd backend
 python app.py
 ```
 
-5. **Open in browser**
+### Accessing the Application
+
+Once the server is running, open your browser and navigate to:
 ```
 http://localhost:5000
 ```
+
+### Stopping the Server
+
+Press **Ctrl+C** in the terminal where the server is running.
+
+---
+
+**Note**: You only need to rebuild the frontend (`npm run build` in voxa-connect folder) if you make changes to the React code. For normal usage, just run `.\start_server.bat`.
 
 ## 📁 Project Structure
 

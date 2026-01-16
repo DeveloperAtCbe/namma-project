@@ -37,7 +37,7 @@ def register_socket_events(socketio):
             }, room=session.session_id, skip_sid=request.sid)
     
     @socketio.on('create_session')
-    def handle_create_session():
+    def handle_create_session(data=None):
         """Create new session"""
         try:
             session = session_manager.create_session()
@@ -45,7 +45,7 @@ def register_socket_events(socketio):
             
             emit('session_created', {
                 'status': 'success',
-                'session_id': session.session_id,
+                'session_id': session.code,  # Send code as session_id
                 'code': session.code
             })
         except Exception as e:
@@ -56,25 +56,25 @@ def register_socket_events(socketio):
     def handle_join_session(data):
         """Join existing session"""
         try:
-            code = data.get('code')
-            user_id = data.get('user_id')
-            role = data.get('role')  # 'hearing_user' or 'deaf_user'
-            name = data.get('name', '')  # User's display name
+            session_id = data.get('session_id') or data.get('code')
+            user_name = data.get('user_name') or data.get('name', 'User')
+            mode = data.get('mode', 'hearing')  # 'hearing' or 'deaf'
             
-            if not all([code, user_id, role]):
-                emit('error', {'message': 'Missing required fields'})
+            if not session_id:
+                emit('error', {'message': 'Session ID required'})
                 return
             
-            # Validate role
-            if role not in [Config.ROLE_HEARING, Config.ROLE_DEAF]:
-                emit('error', {'message': 'Invalid role'})
-                return
+            # Map mode to role
+            role = Config.ROLE_HEARING if mode == 'hearing' else Config.ROLE_DEAF
             
-            # Get session
-            session = session_manager.get_session_by_code(code)
+            # Get session by code
+            session = session_manager.get_session_by_code(session_id)
             if not session:
-                emit('error', {'message': 'Session not found'})
+                emit('error', {'message': 'Session not found. Please check the code.'})
                 return
+            
+            # Generate user_id from socket
+            user_id = request.sid
             
             # Add user to session
             user = session_manager.add_user_to_session(
@@ -82,7 +82,7 @@ def register_socket_events(socketio):
                 user_id,
                 role,
                 request.sid,
-                name
+                user_name
             )
             
             if not user:
@@ -92,7 +92,7 @@ def register_socket_events(socketio):
             # Join Socket.IO room
             join_room(session.session_id)
             
-            logger.info(f"User {name} ({user_id}) joined session {code} as {role}")
+            logger.info(f"User {user_name} ({user_id}) joined session {session_id} as {mode}")
             
             # Notify user
             emit('session_joined', {
@@ -106,14 +106,115 @@ def register_socket_events(socketio):
             # Notify other users
             emit('user_joined', {
                 'user_id': user_id,
-                'name': name,
+                'user_name': user_name,
                 'role': role,
                 'active_users': len(session.users)
             }, room=session.session_id, skip_sid=request.sid)
             
         except Exception as e:
             logger.error(f"Error joining session: {e}")
+            import traceback
+            traceback.print_exc()
             emit('error', {'message': 'Failed to join session'})
+    
+    @socketio.on('leave_session')
+    def handle_leave_session(data):
+        """Handle user leaving session"""
+        try:
+            session_id = data.get('session_id')
+            
+            # Remove user from session
+            session = session_manager.remove_user_by_socket(request.sid)
+            if session:
+                leave_room(session.session_id)
+                # Notify other users in session
+                emit('user_left', {
+                    'session_id': session.session_id,
+                    'active_users': len(session.users)
+                }, room=session.session_id)
+        except Exception as e:
+            logger.error(f"Error leaving session: {e}")
+    
+    @socketio.on('send_message')
+    def handle_send_message(data):
+        """Handle text message from React frontend"""
+        try:
+            session_id = data.get('session_id')
+            sender = data.get('sender')
+            message = data.get('message')
+            mode = data.get('mode', 'hearing')
+            
+            if not all([session_id, sender, message]):
+                emit('error', {'message': 'Missing required fields'})
+                return
+            
+            # Get session
+            session = session_manager.get_session_by_code(session_id)
+            if not session:
+                emit('error', {'message': 'Session not found'})
+                return
+            
+            logger.info(f"Message from {sender} in {session_id}: {message}")
+            
+            # Process based on mode
+            role = Config.ROLE_HEARING if mode == 'hearing' else Config.ROLE_DEAF
+            
+            if role == Config.ROLE_HEARING:
+                # Hearing user: generate tokens for deaf user to see signs
+                from pipelines.hearing_pipeline import hearing_pipeline
+                result = hearing_pipeline.process_text(message)
+                
+                # Broadcast message to all users in session
+                emit('message', {
+                    'sender': sender,
+                    'mode': mode,
+                    'text': message,
+                    'normalized_text': result.get('normalized_text', message),
+                    'tokens': result.get('tokens', []),
+                    'type': 'text'
+                }, room=session_id)
+            else:
+                # Deaf user: generate tokens so they can replay their own messages
+                from pipelines.hearing_pipeline import hearing_pipeline
+                result = hearing_pipeline.process_text(message)
+                
+                # Broadcast message to all users in session
+                emit('message', {
+                    'sender': sender,
+                    'mode': mode,
+                    'text': message,
+                    'normalized_text': result.get('normalized_text', message),
+                    'tokens': result.get('tokens', []),
+                    'type': 'text'
+                }, room=session_id)
+            
+        except Exception as e:
+            logger.error(f"Error sending message: {e}")
+            import traceback
+            traceback.print_exc()
+            emit('error', {'message': 'Failed to send message'})
+    
+    @socketio.on('start_voice_input')
+    def handle_start_voice_input(data):
+        """Start voice input"""
+        logger.info(f"Voice input started for session {data.get('session_id')}")
+        # Voice processing will happen when audio chunks are sent
+    
+    @socketio.on('stop_voice_input')
+    def handle_stop_voice_input(data):
+        """Stop voice input"""
+        logger.info(f"Voice input stopped for session {data.get('session_id')}")
+    
+    @socketio.on('start_sign_input')
+    def handle_start_sign_input(data):
+        """Start sign input"""
+        logger.info(f"Sign input started for session {data.get('session_id')}")
+        # Sign detection will happen when video frames are sent
+    
+    @socketio.on('stop_sign_input')
+    def handle_stop_sign_input(data):
+        """Stop sign input"""
+        logger.info(f"Sign input stopped for session {data.get('session_id')}")
     
     @socketio.on('send_text')
     def handle_send_text(data):

@@ -4,7 +4,7 @@ Main entry point for the assistive communication platform
 """
 
 import os
-from flask import Flask, render_template
+from flask import Flask, render_template, request
 from flask_socketio import SocketIO
 from flask_cors import CORS
 
@@ -17,7 +17,7 @@ logger = setup_logger(__name__)
 
 # Get absolute paths
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-FRONTEND_DIR = os.path.join(BASE_DIR, '..', 'frontend')
+FRONTEND_DIR = os.path.join(BASE_DIR, '..', 'voxa-connect', 'dist')
 
 # Initialize Flask app
 app = Flask(__name__, 
@@ -42,18 +42,22 @@ register_socket_events(socketio)
 
 @app.route('/')
 def index():
-    """Serve landing page"""
-    return render_template('landing.html')
-
-@app.route('/app')
-def app_page():
-    """Serve main application page"""
+    """Serve React app"""
     return render_template('index.html')
 
 @app.route('/health')
 def health():
     """Health check endpoint"""
     return {'status': 'healthy', 'service': 'assistive-communication-platform'}
+
+@app.errorhandler(404)
+def not_found(e):
+    """Handle 404 errors by serving React app (SPA support)"""
+    # Check if it's an API request
+    if request.path.startswith('/api/') or request.path.startswith('/socket.io/'):
+        return {'error': 'Not found'}, 404
+    # For all other routes, serve React app
+    return render_template('index.html')
 
 if __name__ == '__main__':
     logger.info("Starting Assistive Communication Platform")

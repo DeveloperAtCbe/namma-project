@@ -81,10 +81,18 @@ class SessionManager:
             if code not in self.session_codes:
                 return code
     
-    def create_session(self) -> Session:
+    def create_session(self, session_id: str = None) -> Session:
         """Create new session with unique code"""
-        session_id = f"session_{datetime.now().timestamp()}"
+        # Generate a unique 6-digit code
         code = self._generate_code()
+        
+        # Use code as session_id for simplicity
+        if not session_id:
+            session_id = code
+        
+        # Check if session already exists
+        if session_id in self.sessions:
+            return self.sessions[session_id]
         
         session = Session(session_id=session_id, code=code)
         self.sessions[session_id] = session
